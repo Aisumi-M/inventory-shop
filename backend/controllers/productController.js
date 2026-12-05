@@ -87,14 +87,26 @@ async function updateProduct(req, res) {
 // DELETE /api/products/:id
 async function deleteProduct(req, res) {
   const { id } = req.params;
+  const connection = await pool.getConnection();
+
   try {
-    const [result] = await pool.query('DELETE FROM products WHERE id = ?', [id]);
+    await connection.beginTransaction();
+
+    await connection.query('DELETE FROM order_items WHERE product_id = ?', [id]);
+    const [result] = await connection.query('DELETE FROM products WHERE id = ?', [id]);
+
     if (result.affectedRows === 0) {
+      await connection.rollback();
       return res.status(404).json({ error: 'Product not found' });
     }
+
+    await connection.commit();
     res.json({ message: 'Product deleted successfully' });
   } catch (err) {
+    await connection.rollback();
     res.status(500).json({ error: err.message });
+  } finally {
+    connection.release();
   }
 }
 // PATCH /api/products/:id/stock

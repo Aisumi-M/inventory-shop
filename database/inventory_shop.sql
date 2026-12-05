@@ -60,3 +60,16 @@ VALUES
     ),
     ('Wireless Mouse', 790.00, 30, 'Peripherals'),
     ('USB-C Hub 7-in-1', 1250.00, 10, 'Accessories');
+
+ALTER TABLE
+    products
+ADD
+    COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1;
+
+ALTER TABLE
+    order_items DROP FOREIGN KEY order_items_ibfk_2;
+
+ALTER TABLE
+    order_items
+ADD
+    CONSTRAINT order_items_ibfk_2 FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE;

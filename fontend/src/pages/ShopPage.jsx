@@ -256,13 +256,7 @@ export default function ShopPage({ token, user, onLogout }) {
                                     <button onClick={() => handleBuyOne(p.id)} disabled={p.stock_quantity <= 0}>
                                         ซื้อ 1 ชิ้น
                                     </button>
-                                    {user?.role === 'admin' && (
-                                        <>
-                                            {' '}
-                                            <button onClick={() => handleDelete(p.id)}>ลบ</button>
-                                        </>
 
-                                    )}
                                     {user?.role === 'admin' && (
                                         <span style={{ display: 'inline-flex', gap: 4, marginLeft: 8 }}>
                                             <input
@@ -283,6 +277,13 @@ export default function ShopPage({ token, user, onLogout }) {
                                                 ลดสต็อก
                                             </button>
                                         </span>
+                                    )}
+                                    {user?.role === 'admin' && (
+                                        <>
+                                            {' '}
+                                            <button onClick={() => handleDelete(p.id)}>ลบ</button>
+                                        </>
+
                                     )}
                                 </td>
                             </tr>
