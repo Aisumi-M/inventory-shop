@@ -3,7 +3,7 @@ CREATE DATABASE IF NOT EXISTS inventory_shop;
 USE inventory_shop;
 
 -- USER TABLE
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
@@ -12,17 +12,18 @@ CREATE TABLE users (
 );
 
 -- PRODUCT TABLE 
-CREATE TABLE products (
+CREATE TABLE IF NOT EXISTS products (
     id INT AUTO_INCREMENT PRIMARY KEY,
     product_name VARCHAR(120) NOT NULL,
     price DECIMAL(10, 2) NOT NULL,
     stock_quantity INT NOT NULL DEFAULT 0,
     category VARCHAR(60) DEFAULT 'General',
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ORDER TABLE
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
     total_price DECIMAL(10, 2) NOT NULL,
@@ -32,7 +33,7 @@ CREATE TABLE orders (
 );
 
 -- LIST ORDER TABLE
-CREATE TABLE order_items (
+CREATE TABLE IF NOT EXISTS order_items (
     id INT AUTO_INCREMENT PRIMARY KEY,
     order_id INT NOT NULL,
     product_id INT NOT NULL,
@@ -43,28 +44,54 @@ CREATE TABLE order_items (
 );
 
 -- DEFULT DATA
-INSERT INTO
-    users (username, password_hash, role)
-VALUES
-    ('admin', 'demo_hashed_password', 'admin'),
-    ('customer1', 'demo_hashed_password', 'customer');
-
-INSERT INTO
-    products (product_name, price, stock_quantity, category)
+INSERT
+    IGNORE INTO users (username, password_hash, role)
 VALUES
     (
+        'admin',
+        '$2a$10$examplehashfordemoonly123456789012345678901234567890',
+        'admin'
+    ),
+    (
+        'customer1',
+        '$2a$10$examplehashfordemoonly123456789012345678901234567890',
+        'customer'
+    );
+
+INSERT
+    IGNORE INTO products (
+        id,
+        product_name,
+        price,
+        stock_quantity,
+        category,
+        is_active
+    )
+VALUES
+    (
+        1,
         'Mechanical Keyboard',
         1890.00,
         15,
-        'Peripherals'
+        'Peripherals',
+        1
     ),
-    ('Wireless Mouse', 790.00, 30, 'Peripherals'),
-    ('USB-C Hub 7-in-1', 1250.00, 10, 'Accessories');
-
-ALTER TABLE
-    products
-ADD
-    COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1;
+    (
+        2,
+        'Wireless Mouse',
+        790.00,
+        30,
+        'Peripherals',
+        1
+    ),
+    (
+        3,
+        'USB-C Hub 7-in-1',
+        1250.00,
+        10,
+        'Accessories',
+        1
+    );
 
 ALTER TABLE
     order_items DROP FOREIGN KEY order_items_ibfk_2;
