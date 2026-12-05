@@ -97,6 +97,57 @@ async function deleteProduct(req, res) {
     res.status(500).json({ error: err.message });
   }
 }
+// PATCH /api/products/:id/stock
+async function adjustStock(req, res) {
+  const { id } = req.params;
+  const qtyToRemove = Number(req.body.quantity);
+
+  if (!Number.isInteger(qtyToRemove) || qtyToRemove <= 0) {
+    return res.status(400).json({ error: 'Quantity must be a positive integer' });
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [rows] = await connection.query(
+      'SELECT id, product_name, stock_quantity FROM products WHERE id = ? FOR UPDATE',
+      [id]
+    );
+
+    if (rows.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Product not found' });
+    }
+
+    const currentStock = Number(rows[0].stock_quantity);
+    if (currentStock < qtyToRemove) {
+      await connection.rollback();
+      return res.status(400).json({
+        error: `Cannot remove ${qtyToRemove} items. Only ${currentStock} left in stock`,
+      });
+    }
+
+    const nextStock = currentStock - qtyToRemove;
+    await connection.query(
+      'UPDATE products SET stock_quantity = ? WHERE id = ?',
+      [nextStock, id]
+    );
+
+    await connection.commit();
+    res.json({
+      id: Number(id),
+      product_name: rows[0].product_name,
+      removed_quantity: qtyToRemove,
+      stock_quantity: nextStock,
+    });
+  } catch (err) {
+    await connection.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    connection.release();
+  }
+}
 
 module.exports = {
   getProducts,
@@ -104,4 +155,5 @@ module.exports = {
   createProduct,
   updateProduct,
   deleteProduct,
+  adjustStock,
 };

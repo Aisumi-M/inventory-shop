@@ -7,6 +7,7 @@ const {
   createProduct,
   updateProduct,
   deleteProduct,
+  adjustStock,
 } = require('../controllers/productController');
 
 // เปิดให้ดูรายการสินค้าได้ทั่วไป
@@ -17,5 +18,5 @@ router.get('/:id', getProductById);
 router.post('/', authenticateToken, authorizeRole('admin'), createProduct);
 router.put('/:id', authenticateToken, authorizeRole('admin'), updateProduct);
 router.delete('/:id', authenticateToken, authorizeRole('admin'), deleteProduct);
-
+router.patch('/:id/stock', authenticateToken, authorizeRole('admin'), adjustStock);
 module.exports = router;
