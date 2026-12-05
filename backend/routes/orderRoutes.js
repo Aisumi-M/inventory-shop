@@ -1,9 +1,10 @@
 const express = require('express');
-const router = express.Router();
+const { getOrders, createOrder } = require('../controllers/orderController');
 const { authenticateToken } = require('../middleware/auth');
-const { createOrder, getOrders } = require('../controllers/orderController');
 
-router.post('/', authenticateToken, createOrder);
+const router = express.Router();
+
 router.get('/', authenticateToken, getOrders);
+router.post('/', authenticateToken, createOrder);
 
 module.exports = router;

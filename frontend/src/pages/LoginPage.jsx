@@ -33,32 +33,65 @@ export default function LoginPage({ onLoginSuccess }) {
       setError(`เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ${err.message}`);
     }
   };
+  const handleSuccess = (nextToken, nextUser) => {
+    const callback = onLoginSuccess || onAuthSuccess;
+    if (typeof callback === 'function') {
+      callback(nextToken, nextUser);
+    }
+  };
 
   return (
-    <div style={{ maxWidth: 400, margin: '60px auto', fontFamily: 'sans-serif' }}>
-      <h2>เข้าสู่ระบบ (Login)</h2>
-      {error && <p style={{ padding: 10, background: '#ffeaea', color: '#b00' }}>{error}</p>}
+    <section
+      style={{
+        minHeight: 'calc(100vh - 364px)',
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
+      }}
+    >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: 400,
+          border: '1px solid #d0d7de',
+          borderRadius: 8,
+          padding: 24,
+          boxSizing: 'border-box',
+        }}
+      >
+        <h2>เข้าสู่ระบบ </h2>
+        {error && <p style={{ padding: 10, background: '#ffeaea', color: '#b00' }}>{error}</p>}
 
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <input
-          placeholder="Username"
-          value={form.username}
-          onChange={(e) => setForm({ ...form, username: e.target.value })}
-          required
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={form.password}
-          onChange={(e) => setForm({ ...form, password: e.target.value })}
-          required
-        />
-        <button type="submit">Login</button>
-      </form>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <label htmlFor="reg-username">ชื่อผู้ใช้</label>
+          <input
+            placeholder="Username"
+            value={form.username}
+            onChange={(e) => setForm({ ...form, username: e.target.value })}
+            style={{ width: '100%', padding: 8, marginTop: 4, boxSizing: 'border-box' }}
+            required
+          />
+          <label htmlFor="reg-username">รหัสผ่าน</label>
+          <input
+            type="password"
+            placeholder="Password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            style={{ width: '100%', padding: 8, marginTop: 4, boxSizing: 'border-box' }}
+            required
+          />
+          <button type="submit"
+            style={{ width: '100%', padding: 8, marginTop: 4, boxSizing: 'border-box' }}
+          >เข้าสู่ระบบ</button>
 
-      <p style={{ marginTop: 16 }}>
-        ยังไม่มีบัญชี? <Link to="/register">สมัครสมาชิก</Link> | <Link to="/">กลับหน้าร้านค้า</Link>
-      </p>
-    </div>
+        </form>
+
+        <p style={{ marginTop: 16 }}>
+          ยังไม่มีบัญชี? <Link to="/register">สมัครสมาชิก</Link> | <Link to="/">กลับหน้าร้านค้า</Link>
+        </p>
+      </div>
+    </section>
+
   );
 }
