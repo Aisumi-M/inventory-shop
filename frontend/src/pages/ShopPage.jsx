@@ -3,6 +3,13 @@ import { useNavigate } from 'react-router-dom';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
+const EMPTY_FORM = {
+  product_name: '',
+  category: '',
+  price: '',
+  stock_quantity: '0',
+};
+
 function formatPrice(value) {
   return Number(value || 0).toLocaleString('th-TH', {
     minimumFractionDigits: 2,
@@ -20,15 +27,20 @@ export default function ShopPage({
   onClearCart,
 }) {
   const navigate = useNavigate();
+  const isAdmin = user?.role === 'admin';
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const [buyQtyMap, setBuyQtyMap] = useState({});
   const [removeQtyMap, setRemoveQtyMap] = useState({});
+
+  const [editingId, setEditingId] = useState(null);
+  const [formData, setFormData] = useState(EMPTY_FORM);
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -57,6 +69,170 @@ export default function ShopPage({
     fetchProducts();
   }, []);
 
+  const resetForm = () => {
+    setEditingId(null);
+    setFormData(EMPTY_FORM);
+  };
+
+  const startEditProduct = (product) => {
+    setMessage('');
+    setError('');
+    setEditingId(product.id);
+    setFormData({
+      product_name: product.product_name || '',
+      category: product.category || '',
+      price: String(product.price ?? ''),
+      stock_quantity: String(product.stock_quantity ?? 0),
+    });
+  };
+
+  const handleSaveProduct = async (e) => {
+    e.preventDefault();
+    setMessage('');
+    setError('');
+
+    if (!token || !isAdmin) {
+      setError('เฉพาะผู้ดูแลระบบ (admin) เท่านั้นที่จัดการสินค้าได้');
+      return;
+    }
+
+    const trimmedName = formData.product_name.trim();
+    const trimmedCategory = formData.category.trim() || 'General';
+    const numericPrice = Number(formData.price);
+    const numericStock = Number(formData.stock_quantity);
+
+    if (!trimmedName) {
+      setError('กรุณากรอกชื่อสินค้า');
+      return;
+    }
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+      setError('กรุณากรอกราคาให้ถูกต้อง (0 ขึ้นไป)');
+      return;
+    }
+    if (!Number.isInteger(numericStock) || numericStock < 0) {
+      setError('กรุณากรอกจำนวนสต็อกเป็นจำนวนเต็ม (0 ขึ้นไป)');
+      return;
+    }
+
+    setSavingProduct(true);
+    try {
+      const url = editingId ? `${API_URL}/products/${editingId}` : `${API_URL}/products`;
+      const method = editingId ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          product_name: trimmedName,
+          category: trimmedCategory,
+          price: numericPrice,
+          stock_quantity: numericStock,
+        }),
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json')
+        ? await res.json()
+        : { error: await res.text() };
+
+      if (!res.ok) {
+        throw new Error(data.error || `บันทึกสินค้าไม่สำเร็จ (${res.status})`);
+      }
+
+      const actionLabel = editingId ? 'แก้ไขสินค้าสำเร็จ' : 'เพิ่มสินค้าใหม่สำเร็จ';
+      resetForm();
+      await fetchProducts();
+      setMessage(`${actionLabel}: "${data.product_name}"`);
+    } catch (err) {
+      setError(err.message || 'เกิดข้อผิดพลาดระหว่างบันทึกสินค้า');
+    } finally {
+      setSavingProduct(false);
+    }
+  };
+
+  const handleSoftDeleteProduct = async (product) => {
+    setMessage('');
+    setError('');
+
+    if (!token || !isAdmin) {
+      setError('เฉพาะผู้ดูแลระบบ (admin) เท่านั้นที่ลบสินค้าได้');
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_URL}/products/${product.id}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json')
+        ? await res.json()
+        : { error: await res.text() };
+
+      if (!res.ok) {
+        throw new Error(data.error || `ลบสินค้าไม่สำเร็จ (${res.status})`);
+      }
+
+      if (editingId === product.id) {
+        resetForm();
+      }
+      onRemoveFromCart?.(product.id);
+      await fetchProducts();
+      setMessage(`ซ่อนสินค้า "${product.product_name}" ออกจากหน้าร้านแล้ว`);
+    } catch (err) {
+      setError(err.message || 'เกิดข้อผิดพลาดระหว่างลบสินค้า');
+    }
+  };
+
+  const handleRemoveStock = async (productId, currentStock) => {
+    setMessage('');
+    setError('');
+
+    const qtyToRemove = Number(removeQtyMap[productId] ?? 1);
+    if (!Number.isInteger(qtyToRemove) || qtyToRemove <= 0) {
+      setError('กรุณาระบุจำนวนที่ต้องการลดสต็อกเป็นจำนวนเต็มมากกว่า 0');
+      return;
+    }
+    if (qtyToRemove > currentStock) {
+      setError(`จำนวนที่ระบุ (${qtyToRemove}) เกินสต็อกคงเหลือ (${currentStock})`);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_URL}/products/${productId}/stock`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ quantity: qtyToRemove }),
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json')
+        ? await res.json()
+        : { error: await res.text() };
+
+      if (!res.ok) {
+        throw new Error(data.error || `ลดสต็อกไม่สำเร็จ (${res.status})`);
+      }
+
+      setRemoveQtyMap((prev) => ({ ...prev, [productId]: '' }));
+      await fetchProducts();
+      setMessage(
+        `ลดสต็อก "${data.product_name}" ลง ${data.removed_quantity} ชิ้น (คงเหลือ ${data.stock_quantity})`
+      );
+    } catch (err) {
+      setError(err.message || 'เกิดข้อผิดพลาดในการลดสต็อก');
+    }
+  };
+
   const handleAddItem = (product) => {
     setMessage('');
     setError('');
@@ -74,7 +250,6 @@ export default function ShopPage({
       setError('กรุณาระบุจำนวนสินค้าเป็นจำนวนเต็มมากกว่า 0');
       return;
     }
-
     if (qty > stock) {
       setError(`จำนวนที่เลือก (${qty}) เกินสต็อกคงเหลือ (${stock})`);
       return;
@@ -93,7 +268,6 @@ export default function ShopPage({
       setError('กรุณาเข้าสู่ระบบก่อนทำการสั่งซื้อ');
       return;
     }
-
     if (!Array.isArray(cart) || cart.length === 0) {
       setError('ยังไม่มีสินค้าในตะกร้า');
       return;
@@ -139,50 +313,6 @@ export default function ShopPage({
     }
   };
 
-  const handleRemoveStock = async (productId, currentStock) => {
-    setMessage('');
-    setError('');
-
-    const qtyToRemove = Number(removeQtyMap[productId] ?? 1);
-    if (!Number.isInteger(qtyToRemove) || qtyToRemove <= 0) {
-      setError('กรุณาระบุจำนวนที่ต้องการลดสต็อกเป็นจำนวนเต็มมากกว่า 0');
-      return;
-    }
-
-    if (qtyToRemove > currentStock) {
-      setError(`จำนวนที่ระบุ (${qtyToRemove}) เกินสต็อกคงเหลือ (${currentStock})`);
-      return;
-    }
-
-    try {
-      const res = await fetch(`${API_URL}/products/${productId}/stock`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ quantity: qtyToRemove }),
-      });
-
-      const contentType = res.headers.get('content-type') || '';
-      const data = contentType.includes('application/json')
-        ? await res.json()
-        : { error: await res.text() };
-
-      if (!res.ok) {
-        throw new Error(data.error || `ลดสต็อกไม่สำเร็จ (${res.status})`);
-      }
-
-      setRemoveQtyMap((prev) => ({ ...prev, [productId]: '' }));
-      await fetchProducts();
-      setMessage(
-        `ลดสต็อก "${data.product_name}" ลง ${data.removed_quantity} ชิ้น (คงเหลือ ${data.stock_quantity})`
-      );
-    } catch (err) {
-      setError(err.message || 'เกิดข้อผิดพลาดในการลดสต็อก');
-    }
-  };
-
   const cartTotalPrice = cart.reduce(
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0),
     0
@@ -194,6 +324,89 @@ export default function ShopPage({
 
       {message && <p style={{ color: '#1b5e20' }}>{message}</p>}
       {error && <p style={{ color: '#c62828' }}>{error}</p>}
+
+      {isAdmin && (
+        <div
+          style={{
+            border: '1px solid #d0d7de',
+            borderRadius: 8,
+            padding: 16,
+            marginBottom: 24,
+          }}
+        >
+          <h3 style={{ marginTop: 0 }}>
+            {editingId ? `แก้ไขสินค้า #${editingId}` : 'เพิ่มสินค้าใหม่ (Admin)'}
+          </h3>
+
+          <form
+            onSubmit={handleSaveProduct}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}
+          >
+            <div>
+              <label style={{ display: 'block', fontSize: 13 }}>ชื่อสินค้า</label>
+              <input
+                type="text"
+                value={formData.product_name}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, product_name: e.target.value }))
+                }
+                required
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: 13 }}>หมวดหมู่</label>
+              <input
+                type="text"
+                value={formData.category}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, category: e.target.value }))
+                }
+                required
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: 13 }}>ราคา (บาท)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                style={{ width: 110 }}
+                value={formData.price}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, price: e.target.value }))
+                }
+                required
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: 13 }}>สต็อก</label>
+              <input
+                type="number"
+                min="0"
+                style={{ width: 90 }}
+                value={formData.stock_quantity}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, stock_quantity: e.target.value }))
+                }
+                required
+              />
+            </div>
+
+            <button type="submit" disabled={savingProduct}>
+              {savingProduct ? 'กำลังบันทึก...' : editingId ? 'บันทึกการแก้ไข' : 'เพิ่มสินค้า'}
+            </button>
+
+            {editingId && (
+              <button type="button" onClick={resetForm} disabled={savingProduct}>
+                ยกเลิกแก้ไข
+              </button>
+            )}
+          </form>
+        </div>
+      )}
 
       {loading ? (
         <p>กำลังโหลดรายการสินค้า...</p>
@@ -260,14 +473,26 @@ export default function ShopPage({
                       </button>
                     </span>
 
-                    {user?.role === 'admin' && (
-                      <span style={{ display: 'inline-flex', gap: 4, marginLeft: 12 }}>
+                    {isAdmin && (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          marginLeft: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <button type="button" onClick={() => startEditProduct(p)}>
+                          แก้ไข
+                        </button>
+
                         <input
                           type="number"
                           min="1"
                           max={stock || 1}
                           placeholder="ลด"
-                          style={{ width: 60 }}
+                          style={{ width: 56 }}
                           disabled={stock <= 0}
                           value={removeQtyMap[p.id] ?? ''}
                           onChange={(e) =>
@@ -280,6 +505,10 @@ export default function ShopPage({
                           onClick={() => handleRemoveStock(p.id, stock)}
                         >
                           ลดสต็อก
+                        </button>
+
+                        <button type="button" onClick={() => handleSoftDeleteProduct(p)}>
+                          ซ่อนสินค้า
                         </button>
                       </span>
                     )}

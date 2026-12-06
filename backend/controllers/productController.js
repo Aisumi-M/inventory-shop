@@ -1,171 +1,240 @@
 const pool = require('../db');
 
-// GET /api/products
+function parsePositiveInt(value) {
+  const num = Number(value);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function parseNonNegativeNumber(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function parseNonNegativeInt(value) {
+  const num = Number(value);
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
+// GET /api/products (Show only products is open is_active = 1)
 async function getProducts(req, res) {
   try {
-    const [rows] = await pool.query('SELECT * FROM products ORDER BY id DESC');
-    res.json(rows);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-}
+    const search = String(req.query.search || '').trim();
+    const category = String(req.query.category || '').trim();
 
-// GET /api/products/:id
-async function getProductById(req, res) {
-  const { id } = req.params;
-  try {
-    const [rows] = await pool.query('SELECT * FROM products WHERE id = ?', [id]);
-    if (rows.length === 0) {
-      return res.status(404).json({ error: 'Product not found' });
+    let sql = `
+      SELECT id, product_name, category, price, stock_quantity, is_active, created_at
+      FROM products
+      WHERE is_active = 1
+    `;
+    const params = [];
+
+    if (search) {
+      sql += 'AND product_name LIKE ?';
+      params.push(`%${search}%`);
     }
-    res.json(rows[0]);
+    if (category && category.toLocaleLowerCase() !== 'all') {
+      sql += ' AND category = ?';
+      params.push(category);
+    }
+    sql += 'ORDER BY id DESC';
+
+    const [rows] = await pool.query(sql, params);
+    return res.json({ products: rows });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('getProducts error:', err);
+    return res.status(500).json({ error: 'Failed to load products' });
   }
 }
 
-// POST /api/products
+// POST /api/products (Admin create new products)
 async function createProduct(req, res) {
-  const { product_name, price, stock_quantity, category } = req.body;
-  const numericPrice = Number(price);
-  const numericStock = Number(stock_quantity);
-
-  if (!product_name || Number.isNaN(numericPrice) || Number.isNaN(numericStock)) {
-    return res.status(400).json({ error: 'Valid product_name, price, and stock_quantity are required' });
-  }
-
   try {
-    const [result] = await pool.query(
-      'INSERT INTO products (product_name, price, stock_quantity, category) VALUES (?, ?, ?, ?)',
-      [product_name.trim(), numericPrice, numericStock, category || 'General']
-    );
+    const productName = String(req.body.product_name || '').trim();
+    const category = String(req.body.category || 'General').trim() || 'General';
+    const price = parseNonNegativeNumber(req.body.price);
+    const stockQuantity = parseNonNegativeInt(req.body.stock_quantity ?? 0);
 
-    res.status(201).json({
-      id: result.insertId,
-      product_name: product_name.trim(),
-      price: numericPrice,
-      stock_quantity: numericStock,
-      category: category || 'General',
-    });
+    if (!productName) {
+      return res.status(400).json({ error: 'Product name is required' });
+    }
+    if (price === null) {
+      return res.status(400).json({ error: 'Price must be a valid non-negative number' });
+    }
+    if (stockQuantity === null) {
+      return res.status(400).json({ error: 'Stock quantity must be a non-negative integer' });
+    }
+
+    const [result] = await pool.query(
+      `
+        INSERT INTO products (product_name, category, price, stock_quantity, is_active)
+        VALUES (?,?,?,?,1)
+      `,
+      [productName, category, Number(price.toFixed(2)), stockQuantity]
+    );
+    const [rows] = await pool.query(
+      `
+      SELECT id, product_name, category, price, stock_quantity, is_active, created_at
+      FROM products
+      WHERE id = ?
+      `
+      [result.insertId]
+    );
+    return res.status(201).json(rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('createProduct error:', err);
+    return res.status(500).json({ error: 'Faild to create product' });
   }
 }
 
-// PUT /api/products/:id
+// PUT /api/products/:id (Admin edits product information)
 async function updateProduct(req, res) {
-  const { id } = req.params;
-  const { product_name, price, stock_quantity, category } = req.body;
-
   try {
-    const [result] = await pool.query(
-      `UPDATE products
-       SET product_name = COALESCE(?, product_name),
-           price = COALESCE(?, price),
-           stock_quantity = COALESCE(?, stock_quantity),
-           category = COALESCE(?, category)
-       WHERE id = ?`,
-      [
-        product_name != null ? product_name.trim() : null,
-        price != null ? Number(price) : null,
-        stock_quantity != null ? Number(stock_quantity) : null,
-        category ?? null,
-        id,
-      ]
+    const productId = parseNonNegativeInt(req.params.id);
+    if (!productId) {
+      return res.status(400).json({ error: 'Invalid product id' });
+    }
+
+    const productName = String(req.body.product_name || '').trim();
+    const category = String(req.body.category || '').trim();
+    const price = parseNonNegativeNumber(req.body.price);
+    const stockQuantity =
+      req.body.stock_quantity !== undefined
+        ? parseNonNegativeInt(req.body.stock_quantity)
+        : undefined;
+    if (!productName) {
+      return res.status(400).json({ error: 'Product name is required' });
+    }
+    if (!category) {
+      return res.status(400).json({ error: 'Category is required' });
+    }
+    if (price === null) {
+      return res.status(400).json({ error: 'Price must be a valid non-negative number' });
+    }
+    if (req.body.stock_quantity !== undefined && stockQuantity === null) {
+      return res.status(400).json({ error: 'Stock quantity must be a non-negative integer' });
+    }
+
+    const [existingRows] = await pool.query('SELECT id, stock_quantity FROM products WHERE id = ? AND is_active = 1', [productId]);
+    if (existingRows.length === 0) {
+      return res.status(404), json({ error: 'Product not found' });
+    }
+
+    const nextStock =
+      stockQuantity !== undefined ? stockQuantity : Number(existingRows[0].stock_quantity);
+
+    await pool.query(
+      `
+        UPDATE products
+        SET product_name = ?, category = ?, price = ?, stock_quantity = ?
+        WHERE id = ? AND is_active = 1
+      `,
+      [productName, category, Number(price.toFixed(2)), nextStock, productId]
     );
 
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ error: 'Product not found' });
-    }
-
-    res.json({ message: 'Product updated successfully' });
+    const [updateRows] = await pool.query(
+      `
+      SELECT id, product_name, category, price, stock_quantity, is_active, created_at
+      FROM products
+      WHERE id = ?
+      `
+      [productId]
+    );
+    return res.json(updateRows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('updateProduct error', err);
+    return res.status(500).json({ error: 'Failed to update product' });
   }
 }
 
-// DELETE /api/products/:id
-async function deleteProduct(req, res) {
-  const { id } = req.params;
+// PATCH /api/products/:id/stock (Admin adjusts stock levels according to the quantity)
+async function adjustProductStock(req, res) {
   const connection = await pool.getConnection();
-
   try {
-    await connection.beginTransaction();
+    const productId = parsePositiveInt(req.params.id);
+    const qtyToRemove = parsePositiveInt(req.body.quantity);
 
-    await connection.query('DELETE FROM order_items WHERE product_id = ?', [id]);
-    const [result] = await connection.query('DELETE FROM products WHERE id = ?', [id]);
-
-    if (result.affectedRows === 0) {
-      await connection.rollback();
-      return res.status(404).json({ error: 'Product not found' });
+    if (!productId) {
+      return res.status(400).json({ error: 'Invalid product id' });
     }
-
-    await connection.commit();
-    res.json({ message: 'Product deleted successfully' });
-  } catch (err) {
-    await connection.rollback();
-    res.status(500).json({ error: err.message });
-  } finally {
-    connection.release();
-  }
-}
-// PATCH /api/products/:id/stock
-async function adjustStock(req, res) {
-  const { id } = req.params;
-  const qtyToRemove = Number(req.body.quantity);
-
-  if (!Number.isInteger(qtyToRemove) || qtyToRemove <= 0) {
-    return res.status(400).json({ error: 'Quantity must be a positive integer' });
-  }
-
-  const connection = await pool.getConnection();
-  try {
+    if (!qtyToRemove) {
+      return res.status(400).json({ error: 'Quantity must be a positive integer' });
+    }
     await connection.beginTransaction();
 
     const [rows] = await connection.query(
-      'SELECT id, product_name, stock_quantity FROM products WHERE id = ? FOR UPDATE',
-      [id]
+      'SELECT id, product_name, stock_quantity FROM products WHERE id = ? AND is_active = 1 FOR UPDATE',
+      [productId]
     );
 
     if (rows.length === 0) {
       await connection.rollback();
       return res.status(404).json({ error: 'Product not found' });
     }
-
     const currentStock = Number(rows[0].stock_quantity);
     if (currentStock < qtyToRemove) {
       await connection.rollback();
-      return res.status(400).json({
-        error: `Cannot remove ${qtyToRemove} items. Only ${currentStock} left in stock`,
-      });
+      return res.status(400).json({ erro: `Insufficient stcok. Current stock: ${currentStock}`, });
     }
 
     const nextStock = currentStock - qtyToRemove;
     await connection.query(
       'UPDATE products SET stock_quantity = ? WHERE id = ?',
-      [nextStock, id]
+      [nextStock, productId]
     );
 
     await connection.commit();
-    res.json({
-      id: Number(id),
+
+    return res.json({
+      id: rows[0].id,
       product_name: rows[0].product_name,
       removed_quantity: qtyToRemove,
       stock_quantity: nextStock,
-    });
+    })
   } catch (err) {
     await connection.rollback();
-    res.status(500).json({ error: err.message });
+    console.error('adjustProductStock error', err);
+    return res.status(500).json({ error: 'Failed to update stock' });
   } finally {
     connection.release();
   }
 }
 
+// DELETE /api/products/:id (Admin hides products using "soft delete": is_active = 0)
+async function softDeleteProduct(req, res) {
+  try {
+    const productId = parsePositiveInt(req.params.id);
+    if (!productId) {
+      return res.status(400).json({ error: 'Invalid product id' });
+    }
+
+    const [rows] = await pool.query(
+      'SELECT id, product_name FROM products WHERE id = ? AND is_active = 1',
+      [productId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Product not found' });
+    }
+
+    await pool.query(
+      'UPDATE products SET is_active = 0 WHERE id = ?',
+      [productId]
+    );
+
+    return res.json({
+      message: 'Product deactivated successfully',
+      id: productId,
+    });
+  } catch (err) {
+    console.error('softDeleteProduct error:', err);
+    return res.status(500).json({ error: 'Failed to delete product' });
+  }
+}
+
 module.exports = {
   getProducts,
-  getProductById,
   createProduct,
   updateProduct,
-  deleteProduct,
-  adjustStock,
+  adjustProductStock,
+  softDeleteProduct,
 };
