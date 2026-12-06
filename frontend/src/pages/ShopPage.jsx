@@ -317,7 +317,14 @@ export default function ShopPage({
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0),
     0
   );
-
+  const handleRemoveFromCart = (targetId) => {
+    setCart((prev) =>
+      prev.filter((item) => {
+        const itemId = item.product_id ?? item.id;
+        return String(itemId) !== String(targetId);
+      })
+    );
+  };
   return (
     <section style={{ padding: 20 }}>
       <h2>รายการสินค้า</h2>
@@ -552,7 +559,7 @@ export default function ShopPage({
                     จำนวน
                   </th>
                   <th style={{ textAlign: 'right', borderBottom: '1px solid #e5e7eb', padding: 6 }}>
-                    รวมย่อย
+                    ยอดรวม
                   </th>
                   <th style={{ textAlign: 'right', borderBottom: '1px solid #e5e7eb', padding: 6 }}>
                     ลบ
@@ -587,7 +594,7 @@ export default function ShopPage({
                       <td style={{ textAlign: 'right', borderBottom: '1px solid #f0f0f0', padding: 6 }}>
                         <button
                           type="button"
-                          onClick={() => handleRemoveFromCart(item.product_id)}
+                          onClick={() => onRemoveFromCart?.(item.product_id ?? item.id)}
                         >
                           นำออก
                         </button>

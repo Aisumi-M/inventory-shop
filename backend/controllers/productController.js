@@ -67,22 +67,24 @@ async function createProduct(req, res) {
     const [result] = await pool.query(
       `
         INSERT INTO products (product_name, category, price, stock_quantity, is_active)
-        VALUES (?,?,?,?,1)
+        VALUES (?, ?, ?, ?, 1)
       `,
       [productName, category, Number(price.toFixed(2)), stockQuantity]
     );
+
     const [rows] = await pool.query(
       `
-      SELECT id, product_name, category, price, stock_quantity, is_active, created_at
-      FROM products
-      WHERE id = ?
-      `
+        SELECT id, product_name, category, price, stock_quantity, is_active, created_at
+        FROM products
+        WHERE id = ?
+      `,
       [result.insertId]
     );
+
     return res.status(201).json(rows[0]);
   } catch (err) {
     console.error('createProduct error:', err);
-    return res.status(500).json({ error: 'Faild to create product' });
+    return res.status(500).json({ error: 'Failed to create product' });
   }
 }
 
@@ -114,7 +116,10 @@ async function updateProduct(req, res) {
       return res.status(400).json({ error: 'Stock quantity must be a non-negative integer' });
     }
 
-    const [existingRows] = await pool.query('SELECT id, stock_quantity FROM products WHERE id = ? AND is_active = 1', [productId]);
+    const [existingRows] = await pool.query(
+      'SELECT id, stock_quantity FROM products WHERE id = ? AND is_active = 1',
+      [productId]
+    );
     if (existingRows.length === 0) {
       return res.status(404), json({ error: 'Product not found' });
     }
@@ -131,15 +136,15 @@ async function updateProduct(req, res) {
       [productName, category, Number(price.toFixed(2)), nextStock, productId]
     );
 
-    const [updateRows] = await pool.query(
+    const [updatedRows] = await pool.query(
       `
-      SELECT id, product_name, category, price, stock_quantity, is_active, created_at
-      FROM products
-      WHERE id = ?
-      `
+        SELECT id, product_name, category, price, stock_quantity, is_active, created_at
+        FROM products
+        WHERE id = ?
+      `,
       [productId]
     );
-    return res.json(updateRows[0]);
+    return res.json(updatedRows[0]);
   } catch (err) {
     console.error('updateProduct error', err);
     return res.status(500).json({ error: 'Failed to update product' });
